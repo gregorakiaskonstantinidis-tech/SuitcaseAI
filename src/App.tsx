@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom'
 import {
-  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight, Backpack, CalendarDays, Check,
+  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight, Backpack, CalendarDays, Check, Download,
   CheckCircle2, ChevronLeft, ChevronRight, CircleHelp, CloudRain, CloudSun, Compass, Ellipsis,
   FileCheck2, Heart, Luggage as LuggageIcon, MapPin, Plus, Search, Shirt, Sparkles,
   Sun, ThumbsDown, ThumbsUp, Thermometer, Upload, UserRound, X,
@@ -10,7 +10,8 @@ import { activitiesList, activityIcon, defaultChecklist, initialLuggage, initial
 import { recommendMissingItems, recommendOutfits, recommendPacking, usageEstimate } from './recommendations'
 import { initialLearningProfile, learnedProfileSummary, recordOutfitFeedback } from './learning'
 import { estimateTripWeather, searchCities, type CitySuggestion } from './weather'
-import type { Clothing, LearningProfile, Luggage, Outfit, PackingItem, Trip, WeatherEstimate } from './types'
+import { createOutfitInteraction, syntheticDatasetCsv, syntheticInteractions } from './syntheticDataset'
+import type { Clothing, LearningProfile, Luggage, Outfit, OutfitInteraction, PackingItem, Trip, WeatherEstimate } from './types'
 
 type Modal = 'clothing' | 'luggage' | null
 const categories = ['All items', 'T-shirts', 'Shirts', 'Trousers', 'Jeans', 'Shorts', 'Dresses', 'Skirts', 'Jackets', 'Shoes', 'Accessories']
@@ -27,6 +28,34 @@ function useStoredState<T>(key: string, initialValue: T) {
     localStorage.setItem(key, JSON.stringify(value))
   }, [key, value])
   return [value, setValue] as const
+}
+
+type AuthIdentity = { name?: string; email?: string }
+
+function nameFromEmail(email: string) {
+  const localPart = email.split('@')[0] ?? ''
+  const name = localPart
+    .replace(/[._+-]+/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(' ')
+  return name || 'Traveler'
+}
+
+function profileInitials(name: string) {
+  return name.trim().split(/\s+/).filter(Boolean).map((part) => part[0]).slice(0, 2).join('').toUpperCase() || 'T'
+}
+
+function downloadSyntheticDataset() {
+  const file = new Blob([syntheticDatasetCsv()], { type: 'text/csv;charset=utf-8' })
+  const url = URL.createObjectURL(file)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = 'suitcaseai-synthetic-outfit-feedback.csv'
+  link.click()
+  window.setTimeout(() => URL.revokeObjectURL(url), 0)
 }
 
 function dateLabel(date: string, options: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric' }) {
@@ -57,21 +86,59 @@ function App() {
   const [wardrobe, setWardrobe] = useStoredState<Clothing[]>('suitcaseai-wardrobe', initialWardrobe)
   const [luggage, setLuggage] = useStoredState<Luggage[]>('suitcaseai-luggage', initialLuggage)
   const [trips, setTrips] = useStoredState<Trip[]>('suitcaseai-trips', [])
-  const [profile, setProfile] = useStoredState<{ name: string; email: string }>('suitcaseai-profile', { name: 'Alex Morgan', email: 'alex@example.com' })
+  const [profile, setProfile] = useStoredState<{ name: string; email: string }>('suitcaseai-profile', { name: '', email: '' })
   const [learning, setLearning] = useStoredState<LearningProfile>('suitcaseai-learning', initialLearningProfile)
+  const [outfitInteractions, setOutfitInteractions] = useStoredState<OutfitInteraction[]>('suitcaseai-outfit-interactions', [])
   const [authenticated, setAuthenticated] = useStoredState('suitcaseai-auth', false)
   const [modal, setModal] = useState<Modal>(null)
   const [editingClothing, setEditingClothing] = useState<Clothing | null>(null)
   const [editingLuggage, setEditingLuggage] = useState<Luggage | null>(null)
   const [toast, setToast] = useState('')
+  const recommendationInteractions = useMemo(() => [...outfitInteractions, ...syntheticInteractions], [outfitInteractions])
+
+  useEffect(() => {
+    const migrationKey = 'suitcaseai-wardrobe-catalog-v3'
+    if (localStorage.getItem(migrationKey)) return
+    setWardrobe((current) => {
+      const currentIds = new Set(current.map((item) => item.id))
+      const startersById = new Map(initialWardrobe.map((item) => [item.id, item]))
+      const refreshed = current.map((item) => {
+        const starter = startersById.get(item.id)
+        return starter && !item.image.startsWith('data:')
+          ? { ...item, image: starter.image }
+          : item
+      })
+      return [
+        ...refreshed,
+        ...initialWardrobe.filter((starter) => !currentIds.has(starter.id)),
+      ]
+    })
+    localStorage.setItem(migrationKey, 'true')
+  }, [setWardrobe])
+
+  useEffect(() => {
+    if (profile.email.trim().toLowerCase() !== 'alex@example.com') return
+    setProfile((current) => current.email.trim().toLowerCase() === 'alex@example.com'
+      ? { name: current.name === 'Alex Morgan' ? '' : current.name, email: '' }
+      : current)
+  }, [profile.email, setProfile])
 
   const notify = (message: string) => {
     setToast(message)
     window.setTimeout(() => setToast(''), 3200)
   }
 
-  const enterDemo = () => {
-    setProfile((current) => ({ ...current, name: current.name || 'Alex Morgan' }))
+  const enterApp = (identity?: AuthIdentity) => {
+    if (identity?.name?.trim() || identity?.email?.trim()) {
+      setProfile((current) => {
+        const email = identity.email?.trim() ?? current.email
+        const sameAccount = email.toLowerCase() === current.email.trim().toLowerCase()
+        return {
+          name: identity.name?.trim() || (identity.email ? sameAccount && current.name ? current.name : nameFromEmail(email) : current.name),
+          email,
+        }
+      })
+    }
     setAuthenticated(true)
     navigate('/')
   }
@@ -95,10 +162,10 @@ function App() {
   return (
     <>
       <Routes>
-        <Route path="/welcome" element={<AuthScreen mode="welcome" onContinue={enterDemo} />} />
-        <Route path="/login" element={<AuthScreen mode="login" onContinue={enterDemo} />} />
-        <Route path="/create-account" element={<AuthScreen mode="signup" onContinue={enterDemo} onName={(name) => setProfile((current) => ({ ...current, name }))} />} />
-        <Route path="/onboarding" element={<AuthScreen mode="onboarding" onContinue={enterDemo} onName={(name) => setProfile((current) => ({ ...current, name }))} />} />
+        <Route path="/welcome" element={<AuthScreen mode="welcome" onContinue={enterApp} />} />
+        <Route path="/login" element={<AuthScreen mode="login" onContinue={enterApp} />} />
+        <Route path="/create-account" element={<AuthScreen mode="signup" onContinue={enterApp} />} />
+        <Route path="/onboarding" element={<AuthScreen mode="onboarding" onContinue={enterApp} />} />
         <Route path="*" element={authenticated
           ? <AppShell
             location={location.pathname}
@@ -114,8 +181,12 @@ function App() {
               <Route path="/luggage" element={<LuggagePage luggage={luggage} onAdd={() => { setEditingLuggage(null); setModal('luggage') }} onEdit={(item) => { setEditingLuggage(item); setModal('luggage') }} onDelete={(id) => { setLuggage((current) => current.filter((item) => item.id !== id)); notify('Luggage removed') }} />} />
               <Route path="/saved" element={<SavedTripsPage trips={trips} luggage={luggage} onOpen={(id) => navigate(`/trip/${id}`)} onEdit={(trip) => navigate(trip.id ? `/create-trip?edit=${trip.id}` : '/create-trip')} onDelete={(id) => { setTrips((current) => current.filter((trip) => trip.id !== id)); notify('Trip deleted') }} />} />
               <Route path="/profile" element={<ProfilePage profile={profile} onSave={setProfile} learning={learning} onLogout={() => { setAuthenticated(false); navigate('/welcome') }} />} />
-              <Route path="/create-trip" element={<TripWizard wardrobe={wardrobe} luggage={luggage} trips={trips} learning={learning} onSave={saveTrip} notify={notify} />} />
-              <Route path="/trip/:tripId" element={<TripPlan trips={trips} wardrobe={wardrobe} luggage={luggage} learning={learning} onLearn={(outfit, liked) => setLearning((current) => recordOutfitFeedback(current, outfit, liked))} onUpdate={updateTrip} onNavigate={navigate} notify={notify} />} />
+              <Route path="/create-trip" element={<TripWizard wardrobe={wardrobe} luggage={luggage} trips={trips} learning={learning} interactions={recommendationInteractions} onSave={saveTrip} notify={notify} />} />
+              <Route path="/trip/:tripId" element={<TripPlan trips={trips} wardrobe={wardrobe} luggage={luggage} learning={learning} interactions={recommendationInteractions} onLearn={(outfit, liked, trip) => {
+                const interaction = createOutfitInteraction(profile.name, trip.destination, trip.weather, `${trip.departure} to ${trip.returnDate}`, outfit.occasion, outfit.items, liked ? 'like' : 'dislike', trip.activities)
+                setOutfitInteractions((current) => [interaction, ...current])
+                setLearning((current) => recordOutfitFeedback(current, outfit, liked))
+              }} onUpdate={updateTrip} onNavigate={navigate} notify={notify} />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </AppShell>
@@ -138,7 +209,7 @@ function App() {
   )
 }
 
-function AuthScreen({ mode, onContinue, onName }: { mode: 'welcome' | 'login' | 'signup' | 'onboarding'; onContinue: () => void; onName?: (name: string) => void }) {
+function AuthScreen({ mode, onContinue }: { mode: 'welcome' | 'login' | 'signup' | 'onboarding'; onContinue: (identity?: AuthIdentity) => void }) {
   const navigate = useNavigate()
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
@@ -148,8 +219,10 @@ function AuthScreen({ mode, onContinue, onName }: { mode: 'welcome' | 'login' | 
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
-    if (onName && name.trim()) onName(name.trim())
-    onContinue()
+    onContinue({
+      name: mode === 'signup' || onboarding ? name.trim() : undefined,
+      email: onboarding ? undefined : email.trim(),
+    })
   }
 
   return (
@@ -160,15 +233,15 @@ function AuthScreen({ mode, onContinue, onName }: { mode: 'welcome' | 'login' | 
           <div className="eyebrow"><span className="eyebrow-dot" /> YOUR PERSONAL PACKING ASSISTANT</div>
           <h1>{welcome ? <>Pack smarter.<br /><span>Travel lighter.</span></> : onboarding ? <>A little about<br /><span>you.</span></> : mode === 'login' ? <>Welcome<br /><span>back.</span></> : <>Travel starts<br /><span>with less.</span></>}</h1>
           <p>{welcome ? 'Thoughtful packing, made personal. Build a wardrobe that travels as well as you do.' : onboarding ? 'Let’s personalize your packing experience.' : mode === 'login' ? 'Your next trip is closer than you think.' : 'Create your account and make room for the good stuff.'}</p>
-          {welcome ? <div className="auth-actions"><button className="button button-primary button-large" onClick={() => navigate('/create-account')}>Create your account <ArrowRight size={17} /></button><button className="button button-text" onClick={onContinue}>Explore the demo <ArrowUpRight size={16} /></button></div>
+          {welcome ? <div className="auth-actions"><button className="button button-primary button-large" onClick={() => navigate('/create-account')}>Create your account <ArrowRight size={17} /></button><button className="button button-text" onClick={() => onContinue()}>Explore the demo <ArrowUpRight size={16} /></button></div>
             : <form className="auth-form" onSubmit={submit}>
-              {(mode === 'signup' || onboarding) && <label>Your name<input value={name} onChange={(event) => setName(event.target.value)} placeholder="e.g. Alex Morgan" required autoComplete="name" /></label>}
+              {(mode === 'signup' || onboarding) && <label>Your name<input value={name} onChange={(event) => setName(event.target.value)} placeholder="Your full name" required autoComplete="name" /></label>}
               {!onboarding && <label>Email address<input value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@example.com" type="email" required autoComplete="email" /></label>}
               {!onboarding && <label>Password<input value={password} onChange={(event) => setPassword(event.target.value)} placeholder="At least 8 characters" type="password" minLength={8} required autoComplete={mode === 'login' ? 'current-password' : 'new-password'} /></label>}
               <button className="button button-primary button-large" type="submit">{onboarding ? 'Let’s get packing' : mode === 'login' ? 'Log in' : 'Create account'} <ArrowRight size={17} /></button>
-              <button type="button" className="button button-text" onClick={onContinue}>Continue with demo account</button>
+              <button type="button" className="button button-text" onClick={() => onContinue()}>Continue with demo account</button>
             </form>}
-          <div className="auth-footnote"><Check size={14} /> Your wardrobe stays yours. No backend, just a private demo.</div>
+          <div className="auth-footnote"><Check size={14} /> Demo profiles stay in this browser; sign-in details aren’t verified by a server.</div>
         </section>
         <section className="auth-art" aria-label="Travel inspiration">
           <img src="https://images.unsplash.com/photo-1488646953014-85cb44e25828?auto=format&fit=crop&w=1400&q=90" alt="Suitcase ready for an adventure" />
@@ -201,6 +274,8 @@ const bottomNavigation = [
 
 function AppShell({ children, location, profile, onNavigate, onLogout, wardrobeCount }: { children: ReactNode; location: string; profile: { name: string; email: string }; onNavigate: (path: string) => void; onLogout: () => void; wardrobeCount: number }) {
   const [menuOpen, setMenuOpen] = useState(false)
+  const profileName = profile.name.trim() || 'Traveler'
+  const initials = profileInitials(profile.name)
   const activePath = location.startsWith('/trip/') || location === '/saved'
     ? '/saved'
     : location.startsWith('/create-trip') ? '/create-trip'
@@ -216,12 +291,12 @@ function AppShell({ children, location, profile, onNavigate, onLogout, wardrobeC
         <button className="sidebar-trip" onClick={() => onNavigate('/create-trip')}><span className="sidebar-trip-icon"><Plus size={18} /></span><span><strong>Plan a trip</strong><small>Let's get you ready</small></span><ArrowRight size={16} /></button>
         <div className="sidebar-bottom">
           <div className="sidebar-help"><span><CircleHelp size={17} /></span><div><strong>Need a hand?</strong><small>We’re here to help</small></div><ChevronRight size={15} /></div>
-          <button className="profile-mini" onClick={() => onNavigate('/profile')}><span className="avatar">{profile.name.split(' ').map((part) => part[0]).join('').slice(0, 2).toUpperCase()}</span><span className="profile-mini-copy"><strong>{profile.name || 'Alex Morgan'}</strong><small>Personal account</small></span><Ellipsis size={18} onClick={(event) => { event.stopPropagation(); setMenuOpen((open) => !open) }} /></button>
+          <button className="profile-mini" onClick={() => onNavigate('/profile')}><span className="avatar">{initials}</span><span className="profile-mini-copy"><strong>{profileName}</strong><small>Personal account</small></span><Ellipsis size={18} onClick={(event) => { event.stopPropagation(); setMenuOpen((open) => !open) }} /></button>
           {menuOpen && <div className="profile-popover"><button onClick={() => { setMenuOpen(false); onNavigate('/profile') }}>Profile settings</button><button onClick={onLogout}>Log out</button></div>}
         </div>
       </aside>
       <main className="main-area">
-        <header className="topbar"><div className="mobile-brand"><button className="brand brand-button" onClick={() => onNavigate('/')}><Brand /></button></div><div className="breadcrumb"><span>SuitcaseAI</span><ChevronRight size={13} /><strong>{location.startsWith('/trip/') ? 'Your packing plan' : location.startsWith('/create-trip') ? 'New trip' : location === '/collection' ? 'Closet & bags' : navigation.find((item) => item.path === location)?.label ?? 'Home'}</strong></div><div className="topbar-right"><button className="icon-button" aria-label="Open wardrobe and luggage" onClick={() => onNavigate('/collection')}><Search size={18} /></button><button className="avatar avatar-small" onClick={() => onNavigate('/profile')}>{profile.name.split(' ').map((part) => part[0]).join('').slice(0, 2).toUpperCase()}</button></div></header>
+        <header className="topbar"><div className="mobile-brand"><button className="brand brand-button" onClick={() => onNavigate('/')}><Brand /></button></div><div className="breadcrumb"><span>SuitcaseAI</span><ChevronRight size={13} /><strong>{location.startsWith('/trip/') ? 'Your packing plan' : location.startsWith('/create-trip') ? 'New trip' : location === '/collection' ? 'Closet & bags' : navigation.find((item) => item.path === location)?.label ?? 'Home'}</strong></div><div className="topbar-right"><button className="icon-button" aria-label="Open wardrobe and luggage" onClick={() => onNavigate('/collection')}><Search size={18} /></button><button className="avatar avatar-small" onClick={() => onNavigate('/profile')}>{initials}</button></div></header>
         <div className="page-content">{children}</div>
       </main>
       <nav className="mobile-nav">{bottomNavigation.map(({ path, label, icon: Icon }) => <button key={path} className={activePath === path ? 'active' : ''} onClick={() => onNavigate(path)}><Icon size={20} /><span>{label === 'Saved trips' ? 'Saved' : label}</span></button>)}</nav>
@@ -235,10 +310,11 @@ function HomePage({ profile, trips, luggage, wardrobe, onNavigate }: { profile: 
   const now = new Date()
   const greeting = now.getHours() < 12 ? 'Good morning' : now.getHours() < 18 ? 'Good afternoon' : 'Good evening'
   const today = now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).toUpperCase()
+  const firstName = profile.name.trim().split(/\s+/)[0] || 'traveler'
   return (
     <div className="page home-page">
       <section className="welcome-row">
-        <div><div className="eyebrow">{today} <span className="eyebrow-dot" /></div><h1>{greeting}, {profile.name.split(' ')[0] || 'Alex'}<span className="wave">✳</span></h1><p>Where will the world take you next?</p></div>
+        <div><div className="eyebrow">{today} <span className="eyebrow-dot" /></div><h1>{greeting}, {firstName}<span className="wave">✳</span></h1><p>Where will the world take you next?</p></div>
         <button className="button button-primary" onClick={() => onNavigate('/create-trip')}><Plus size={17} /> Plan a new trip</button>
       </section>
       <section className="hero-card">
@@ -344,10 +420,11 @@ function ProfilePage({ profile, onSave, learning, onLogout }: { profile: { name:
   const [saved, setSaved] = useState(false)
   return <div className="page">
     <PageTitle eyebrow="A LITTLE SPACE, JUST FOR YOU" title="Your profile" subtitle="The details that make every trip feel like yours." />
-    <div className="profile-layout"><div className="profile-card"><div className="profile-cover"><span className="profile-avatar-large">{profile.name.split(' ').map((part) => part[0]).join('').slice(0, 2).toUpperCase()}</span></div><div className="profile-card-body"><h2>{profile.name || 'Your name'}</h2><p>{profile.email || 'Your email address'}</p><div className="profile-membership"><Sparkles size={14} /> SuitcaseAI traveler</div><div className="profile-card-stat"><div><strong>Your AI packing coach</strong><span>{learning.feedbackCount ? `Learned from ${learning.feedbackCount} outfit ratings` : 'Ready to learn what you love'}</span></div><Sparkles size={17} /></div></div></div>
-      <form className="settings-card" onSubmit={(event) => { event.preventDefault(); onSave(form); setSaved(true); window.setTimeout(() => setSaved(false), 2500) }}><div className="card-heading"><div><div className="eyebrow">YOUR DETAILS</div><h2>Make it personal</h2></div><UserRound size={19} /></div><label>Full name<input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required /></label><label>Email address<input type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} /></label><div className="settings-buttons"><button className="button button-primary" type="submit">{saved ? <><Check size={16} /> Saved</> : 'Save changes'}</button><button className="button button-outline danger-outline" type="button" onClick={onLogout}>Log out</button></div></form>
+    <div className="profile-layout"><div className="profile-card"><div className="profile-cover"><span className="profile-avatar-large">{profileInitials(profile.name)}</span></div><div className="profile-card-body"><h2>{profile.name || 'Your name'}</h2><p>{profile.email || 'Your email address'}</p><div className="profile-membership"><Sparkles size={14} /> SuitcaseAI traveler</div><div className="profile-card-stat"><div><strong>Your AI packing coach</strong><span>{learning.feedbackCount ? `Learned from ${learning.feedbackCount} outfit ratings` : 'Ready to learn what you love'}</span></div><Sparkles size={17} /></div></div></div>
+      <form className="settings-card" onSubmit={(event) => { event.preventDefault(); onSave({ name: form.name.trim(), email: form.email.trim() }); setSaved(true); window.setTimeout(() => setSaved(false), 2500) }}><div className="card-heading"><div><div className="eyebrow">YOUR DETAILS</div><h2>Make it personal</h2></div><UserRound size={19} /></div><label>Full name<input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required /></label><label>Email address<input type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} /></label><div className="settings-buttons"><button className="button button-primary" type="submit">{saved ? <><Check size={16} /> Saved</> : 'Save changes'}</button><button className="button button-outline danger-outline" type="button" onClick={onLogout}>Log out</button></div></form>
     </div>
     <div className="learning-card"><span className="learning-card-icon"><Sparkles size={19} /></span><div><strong>Your style, learned as you go</strong><p>{learnedProfileSummary(learning)} Rate outfit ideas with a thumbs-up or down; your feedback stays on this device.</p></div><span className="learning-count">{learning.feedbackCount} ratings</span></div>
+    <div className="dataset-card"><div><strong>Try the outfit recommender dataset</strong><p>10,000 synthetic outfit ratings from 200 travelers, ready to explore in a spreadsheet or use in your own model.</p><small>CSV · one row per rated outfit · includes trip weather, dates, destination, clothing attributes, and choice</small></div><button className="button button-outline" onClick={downloadSyntheticDataset}><Download size={15} /> Download CSV</button></div>
     <div className="privacy-note"><span><Heart size={16} /></span><div><strong>Your things are yours.</strong><p>This prototype saves your wardrobe, trips, and preferences only in this browser.</p></div></div>
   </div>
 }
@@ -418,7 +495,7 @@ function DateRangePicker({ departure, returnDate, onChange }: { departure: strin
   </div>
 }
 
-function TripWizard({ wardrobe, luggage, trips, learning, onSave, notify }: { wardrobe: Clothing[]; luggage: Luggage[]; trips: Trip[]; learning: LearningProfile; onSave: (trip: Trip) => void; notify: (message: string) => void }) {
+function TripWizard({ wardrobe, luggage, trips, learning, interactions, onSave, notify }: { wardrobe: Clothing[]; luggage: Luggage[]; trips: Trip[]; learning: LearningProfile; interactions: OutfitInteraction[]; onSave: (trip: Trip) => void; notify: (message: string) => void }) {
   const navigate = useNavigate()
   const [searchParams] = useState(() => new URLSearchParams(window.location.search))
   const editingId = searchParams.get('edit')
@@ -433,6 +510,11 @@ function TripWizard({ wardrobe, luggage, trips, learning, onSave, notify }: { wa
   } : initialForm())
   const [error, setError] = useState('')
   const [weatherEstimate, setWeatherEstimate] = useState<WeatherEstimate | null>(existing?.weatherEstimate ?? null)
+  const [selectedLocation, setSelectedLocation] = useState<{ latitude: number; longitude: number } | null>(() => {
+    const latitude = existing?.weatherEstimate?.latitude
+    const longitude = existing?.weatherEstimate?.longitude
+    return latitude !== undefined && longitude !== undefined ? { latitude, longitude } : null
+  })
   const [weatherStatus, setWeatherStatus] = useState<'idle' | 'loading' | 'ready'>('idle')
   const [citySuggestions, setCitySuggestions] = useState<CitySuggestion[]>([])
   const [citySearchStatus, setCitySearchStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle')
@@ -470,7 +552,7 @@ function TripWizard({ wardrobe, luggage, trips, learning, onSave, notify }: { wa
     checklist: [],
     createdAt: existing?.createdAt ?? '',
   }
-  const generatedOutfits = useMemo(() => recommendOutfits(wardrobe, recommendationTrip, learning, selectedBag?.capacity), [wardrobe, form.destination, form.departure, form.returnDate, form.luggageId, form.activities, form.weather, form.outfitCount, form.reuse, form.hybrid, form.laundry, weatherEstimate, learning, selectedBag?.capacity])
+  const generatedOutfits = useMemo(() => recommendOutfits(wardrobe, recommendationTrip, learning, selectedBag?.capacity, interactions), [wardrobe, form.destination, form.departure, form.returnDate, form.luggageId, form.activities, form.weather, form.outfitCount, form.reuse, form.hybrid, form.laundry, weatherEstimate, learning, selectedBag?.capacity, interactions])
   const outfits = draftOutfits ?? generatedOutfits
   const suggestedPacking = useMemo(() => recommendPacking(wardrobe, outfits, days, form.laundry, form.weather), [wardrobe, outfits, days, form.laundry, form.weather])
   const packing = draftPacking ?? suggestedPacking
@@ -506,12 +588,14 @@ function TripWizard({ wardrobe, luggage, trips, learning, onSave, notify }: { wa
   useEffect(() => {
     if (!form.destination.trim() || !form.departure || !form.returnDate || new Date(`${form.returnDate}T12:00:00`) < new Date(`${form.departure}T12:00:00`)) {
       setWeatherStatus('idle')
+      setWeatherEstimate(null)
       return
     }
     let cancelled = false
     setWeatherStatus('loading')
+    setWeatherEstimate(null)
     const timeout = window.setTimeout(() => {
-      estimateTripWeather(form.destination, form.departure, form.returnDate).then((estimate) => {
+      estimateTripWeather(form.destination, form.departure, form.returnDate, selectedLocation ?? undefined).then((estimate) => {
         if (cancelled) return
         setWeatherEstimate(estimate)
         setWeatherStatus('ready')
@@ -524,7 +608,7 @@ function TripWizard({ wardrobe, luggage, trips, learning, onSave, notify }: { wa
       })
     }, 450)
     return () => { cancelled = true; window.clearTimeout(timeout) }
-  }, [form.destination, form.departure, form.returnDate])
+  }, [form.destination, form.departure, form.returnDate, selectedLocation])
 
   const next = () => {
     setError('')
@@ -616,7 +700,8 @@ function TripWizard({ wardrobe, luggage, trips, learning, onSave, notify }: { wa
   }
 
   const selectCity = (city: CitySuggestion) => {
-    setField('destination', city.country ? `${city.name}, ${city.country}` : city.name)
+    setField('destination', [city.name, city.admin1, city.country].filter(Boolean).join(', '))
+    setSelectedLocation({ latitude: city.latitude, longitude: city.longitude })
     setCitySuggestions([])
     setCitySearchStatus('idle')
     setCityInputFocused(false)
@@ -645,7 +730,7 @@ function TripWizard({ wardrobe, luggage, trips, learning, onSave, notify }: { wa
     <div className="wizard-progress"><div className="wizard-steps">{wizardTitles.map((title, index) => <button key={title} className={`wizard-step ${step === index ? 'current' : ''} ${step > index ? 'complete' : ''}`} onClick={() => index < step && setStep(index)}><span>{step > index ? <Check size={14} /> : `0${index + 1}`}</span><small>{title}</small></button>)}</div><div className="wizard-progress-track"><span style={{ width: `${((step + 1) / wizardTitles.length) * 100}%` }} /></div></div>
     <section className="wizard-card">
       {step === 3 && <OutfitPlanningStep count={form.outfitCount} onChange={(count) => setField('outfitCount', count)} recommendations={recommendedClothing} />}
-      {step === 0 && <div className="wizard-step-content"><StepIntro icon={<MapPin size={20} />} eyebrow="STEP 1 · TRIP & DATES" title="Where are we going?" description="Choose your destination and dates." /><div className="form-grid"><div className="field-full city-field"><label htmlFor="trip-destination">Destination</label><div className="city-autocomplete" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setCityInputFocused(false) }}><input id="trip-destination" role="combobox" aria-autocomplete="list" aria-expanded={cityInputFocused && form.destination.trim().length >= 2} aria-controls="city-suggestions" aria-activedescendant={activeCityIndex >= 0 ? `city-option-${activeCityIndex}` : undefined} value={form.destination} onFocus={() => setCityInputFocused(true)} onChange={(event) => { setField('destination', event.target.value); setActiveCityIndex(-1) }} onKeyDown={handleCityKeyDown} placeholder="e.g. Copenhagen, Denmark" autoFocus />{cityInputFocused && form.destination.trim().length >= 2 && <div className="city-suggestions" id="city-suggestions" role="listbox" aria-label="City suggestions">{citySearchStatus === 'loading' && <div className="city-suggestion-message">Finding cities…</div>}{citySearchStatus === 'error' && <div className="city-suggestion-message">City suggestions are unavailable right now.</div>}{citySearchStatus === 'ready' && citySuggestions.length === 0 && <div className="city-suggestion-message">No matching cities found.</div>}{citySuggestions.map((city, index) => <button id={`city-option-${index}`} key={`${city.name}-${city.admin1}-${city.country}-${city.latitude}-${city.longitude}`} type="button" role="option" aria-selected={activeCityIndex === index} className={`city-suggestion ${activeCityIndex === index ? 'active' : ''}`} onMouseEnter={() => setActiveCityIndex(index)} onClick={() => selectCity(city)}><MapPin size={15} /><span><strong>{city.name}</strong><small>{[city.admin1, city.country].filter(Boolean).join(', ')}</small></span></button>)}</div>}</div><small><MapPin size={12} /> Weather updates automatically</small></div><DateRangePicker departure={form.departure} returnDate={form.returnDate} onChange={(departure, returnDate) => { setField('departure', departure); setField('returnDate', returnDate) }} /></div>{form.departure && form.returnDate && <div className="duration-pill"><CalendarDays size={15} /> <strong>{days} days</strong> away</div>}<div className="wizard-weather"><WeatherCard estimate={weatherEstimate} loading={weatherStatus === 'loading'} /></div></div>}
+      {step === 0 && <div className="wizard-step-content"><StepIntro icon={<MapPin size={20} />} eyebrow="STEP 1 · TRIP & DATES" title="Where are we going?" description="Choose your destination and dates." /><div className="form-grid"><div className="field-full city-field"><label htmlFor="trip-destination">Destination</label><div className="city-autocomplete" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setCityInputFocused(false) }}><input id="trip-destination" role="combobox" aria-autocomplete="list" aria-expanded={cityInputFocused && form.destination.trim().length >= 2} aria-controls="city-suggestions" aria-activedescendant={activeCityIndex >= 0 ? `city-option-${activeCityIndex}` : undefined} value={form.destination} onFocus={() => setCityInputFocused(true)} onChange={(event) => { setSelectedLocation(null); setField('destination', event.target.value); setActiveCityIndex(-1) }} onKeyDown={handleCityKeyDown} placeholder="e.g. Copenhagen, Denmark" autoFocus />{cityInputFocused && form.destination.trim().length >= 2 && <div className="city-suggestions" id="city-suggestions" role="listbox" aria-label="City suggestions">{citySearchStatus === 'loading' && <div className="city-suggestion-message">Finding cities…</div>}{citySearchStatus === 'error' && <div className="city-suggestion-message">City suggestions are unavailable right now.</div>}{citySearchStatus === 'ready' && citySuggestions.length === 0 && <div className="city-suggestion-message">No matching cities found.</div>}{citySuggestions.map((city, index) => <button id={`city-option-${index}`} key={`${city.name}-${city.admin1}-${city.country}-${city.latitude}-${city.longitude}`} type="button" role="option" aria-selected={activeCityIndex === index} className={`city-suggestion ${activeCityIndex === index ? 'active' : ''}`} onMouseEnter={() => setActiveCityIndex(index)} onClick={() => selectCity(city)}><MapPin size={15} /><span><strong>{city.name}</strong><small>{[city.admin1, city.country].filter(Boolean).join(', ')}</small></span></button>)}</div>}</div><small><MapPin size={12} /> Weather updates automatically</small></div><DateRangePicker departure={form.departure} returnDate={form.returnDate} onChange={(departure, returnDate) => { setField('departure', departure); setField('returnDate', returnDate) }} /></div>{form.departure && form.returnDate && <div className="duration-pill"><CalendarDays size={15} /> <strong>{days} days</strong> away</div>}<div className="wizard-weather"><WeatherCard estimate={weatherEstimate} loading={weatherStatus === 'loading'} /></div></div>}
       {step === 1 && <div className="wizard-step-content"><StepIntro icon={<LuggageIcon size={20} />} eyebrow="STEP 2 · SUITCASE" title="Choose your suitcase." description="Pick the bag you’ll take." />{luggage.length ? <div className="luggage-select-grid">{luggage.map((bag) => <button key={bag.id} className={`luggage-select-card ${form.luggageId === bag.id ? 'chosen' : ''}`} onClick={() => setField('luggageId', bag.id)}><span className="selection-check">{form.luggageId === bag.id && <Check size={13} />}</span><img src={bag.image || imageFallback} alt="" /><div><span className="eyebrow">{bag.type}</span><strong>{bag.name}</strong><small>{bag.capacity}L · {bag.dimensions}</small></div><ArrowUpRight size={16} /></button>)}</div> : <EmptyState title="No bags yet" description="Add a suitcase to continue." action={<button className="button button-primary" onClick={() => navigate('/luggage')}>Add a bag <ArrowRight size={15} /></button>} />}</div>}
       {step === 2 && <div className="wizard-step-content"><StepIntro icon={<Sun size={20} />} eyebrow="STEP 3 · ACTIVITIES" title="What are you doing?" description="Choose all that apply." /><div className="activity-grid">{activitiesList.map((activity) => <button key={activity} className={`activity-option ${form.activities.includes(activity) ? 'selected' : ''}`} onClick={() => toggleActivity(activity)}><span>{activityIcon[activity]}</span><strong>{activity}</strong>{form.activities.includes(activity) && <Check size={14} />}</button>)}</div></div>}
       {step === 3 && <div className="wizard-step-content"><StepIntro icon={<Sparkles size={20} />} eyebrow="STEP 4 · PACKING LIST" title="What would you like to pack?" description="We’ve picked clothes for your trip. Add or remove any item." /><div className="wizard-packing-summary"><div className="wizard-packing-summary-top"><span><LuggageIcon size={17} /> Bag space</span><strong>{usage}% <small>of {selectedBag?.capacity ?? 38}L</small></strong></div><div className="wizard-capacity-track"><span style={{ width: `${usage}%` }} /></div><small>Space is an estimate.</small></div><div className="wizard-packing-section"><h3>Your clothes <span>{packing.filter((item) => item.wardrobeId).length} items</span></h3><div className="wizard-packing-list">{wardrobe.map((item) => { const selected = packing.some((entry) => entry.wardrobeId === item.id); return <label className={`wizard-packing-row ${selected ? 'included' : ''}`} key={item.id}><input type="checkbox" checked={selected} onChange={() => toggleWardrobePacking(item)} /><img src={item.image || imageFallback} alt="" /><span><strong>{item.name}</strong><small>{item.category}{selected && outfits.some((outfit) => outfit.items.some((piece) => piece.id === item.id)) ? ' · outfit pick' : ''}</small></span><Check size={16} /></label> })}</div></div><div className="wizard-packing-section"><h3>Everyday essentials <span>Change quantity</span></h3><div className="wizard-essentials">{packing.filter((item) => item.category === 'Clothing basics').map((item) => <div className="wizard-essential-row" key={item.id}><span><strong>{item.name}</strong><small>{form.laundry ? 'Laundry planned' : `${days} days`}</small></span><div className="number-stepper"><button aria-label={`Fewer ${item.name}`} onClick={() => updatePackingItem(item.id, (current) => ({ ...current, quantity: Math.max(0, current.quantity - 1) }))}><ArrowDown size={13} /></button><strong>{item.quantity}</strong><button aria-label={`More ${item.name}`} onClick={() => updatePackingItem(item.id, (current) => ({ ...current, quantity: current.quantity + 1 }))}><ArrowUp size={13} /></button></div></div>)}</div></div><div className="preference-toggles wizard-compact-toggles"><ToggleRow title="Rewear clothes" subtitle="Mix and match to pack less." checked={form.reuse} onChange={(checked) => setField('reuse', checked)} /><ToggleRow title="Do laundry on the trip" subtitle="Pack fewer basics." checked={form.laundry} onChange={(checked) => setField('laundry', checked)} /></div></div>}
@@ -701,7 +786,7 @@ function ToggleRow({ title, subtitle, checked, onChange }: { title: string; subt
   return <button className="toggle-row" onClick={() => onChange(!checked)}><span><strong>{title}</strong><small>{subtitle}</small></span><span className={`toggle ${checked ? 'on' : ''}`}><i /></span></button>
 }
 
-function TripPlan({ trips, wardrobe, luggage, learning, onLearn, onUpdate, onNavigate, notify }: { trips: Trip[]; wardrobe: Clothing[]; luggage: Luggage[]; learning: LearningProfile; onLearn: (outfit: Outfit, liked: boolean) => void; onUpdate: (tripId: string, updater: (trip: Trip) => Trip) => void; onNavigate: (path: string) => void; notify: (message: string) => void }) {
+function TripPlan({ trips, wardrobe, luggage, learning, interactions, onLearn, onUpdate, onNavigate, notify }: { trips: Trip[]; wardrobe: Clothing[]; luggage: Luggage[]; learning: LearningProfile; interactions: OutfitInteraction[]; onLearn: (outfit: Outfit, liked: boolean, trip: Trip) => void; onUpdate: (tripId: string, updater: (trip: Trip) => Trip) => void; onNavigate: (path: string) => void; notify: (message: string) => void }) {
   const { tripId = '' } = useParams()
   const trip = trips.find((item) => item.id === tripId)
   const [tab, setTab] = useState<'outfits' | 'packing' | 'essentials'>('outfits')
@@ -711,7 +796,7 @@ function TripPlan({ trips, wardrobe, luggage, learning, onLearn, onUpdate, onNav
   const bag = luggage.find((item) => item.id === trip.luggageId)
   const outfits = trip.outfits?.length && trip.outfits.every((outfit) => outfit.suggestions !== undefined)
     ? trip.outfits
-    : recommendOutfits(wardrobe, trip, learning, bag?.capacity)
+    : recommendOutfits(wardrobe, trip, learning, bag?.capacity, interactions)
   const usage = usageEstimate(trip.packing, bag?.capacity ?? 38)
   const totalItems = trip.packing.reduce((total, item) => total + item.quantity, 0)
   const packedCount = trip.packing.filter((item) => item.packed).length + trip.checklist.filter((item) => item.packed).length
@@ -723,7 +808,7 @@ function TripPlan({ trips, wardrobe, luggage, learning, onLearn, onUpdate, onNav
   const removePacking = (id: string) => onUpdate(trip.id, (current) => ({ ...current, packing: current.packing.filter((item) => item.id !== id) }))
   const rateOutfit = (outfit: NonNullable<Trip['outfits']>[number], liked: boolean) => {
     if (ratedOutfits[outfit.id] !== undefined) return
-    onLearn(outfit, liked)
+    onLearn(outfit, liked, trip)
     setRatedOutfits((current) => ({ ...current, [outfit.id]: liked }))
     notify('Got it — your packing coach will learn from this')
   }

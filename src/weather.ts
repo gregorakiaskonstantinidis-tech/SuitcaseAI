@@ -115,16 +115,22 @@ function seasonalEstimate(latitude: number, departure: string, location: string,
   }
 }
 
-async function climateEstimate(latitude: number, longitude: number, departure: string, location: string): Promise<WeatherEstimate | null> {
+async function climateEstimate(latitude: number, longitude: number, departure: string, returnDate: string, location: string): Promise<WeatherEstimate | null> {
   const tripDate = new Date(`${departure}T12:00:00Z`)
   const year = tripDate.getUTCFullYear()
-  const endYear = Math.min(year - 1, new Date().getUTCFullYear() - 1)
+  const now = new Date()
+  const endYear = Math.min(year - 1, now.getUTCFullYear() - 1)
   const startYear = endYear - 4
   const month = String(tripDate.getUTCMonth() + 1).padStart(2, '0')
   const day = String(tripDate.getUTCDate()).padStart(2, '0')
   const startDay = month === '02' && day === '29' ? '28' : day
-  const startDate = `${startYear}-${month}-${startDay}`
-  const endDate = `${endYear}-${month}-${startDay}`
+  const startDate = `${startYear}-01-01`
+  const endOfLastSample = new Date(Date.UTC(endYear + 1, 11, 31))
+  const yesterday = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 1))
+  const endDate = (endOfLastSample < yesterday ? endOfLastSample : yesterday).toISOString().slice(0, 10)
+  const tripStart = new Date(`${departure}T00:00:00Z`)
+  const tripEnd = new Date(`${returnDate}T00:00:00Z`)
+  const tripDays = Math.floor((tripEnd.getTime() - tripStart.getTime()) / 86400000) + 1
 
   const url = new URL('https://archive-api.open-meteo.com/v1/archive')
   url.search = new URLSearchParams({
@@ -143,13 +149,17 @@ async function climateEstimate(latitude: number, longitude: number, departure: s
   const lows = daily?.temperature_2m_min ?? []
   const highs = daily?.temperature_2m_max ?? []
   const precipitation = daily?.precipitation_sum ?? []
-  const monthDay = `${month}-${startDay}`
   const nearby: number[] = []
   dates.forEach((date, index) => {
     const observed = new Date(`${date}T12:00:00Z`)
-    const sameYearCenter = new Date(`${observed.getUTCFullYear()}-${monthDay}T12:00:00Z`)
-    const distance = Math.abs(observed.getTime() - sameYearCenter.getTime()) / 86400000
-    if (distance <= 7 && Number.isFinite(lows[index]) && Number.isFinite(highs[index])) nearby.push(index)
+    const observedYear = observed.getUTCFullYear()
+    const observedTime = observed.getTime()
+    const matchesTripPeriod = [observedYear, observedYear - 1].some((sampleYear) => {
+      if (sampleYear < startYear || sampleYear > endYear) return false
+      const sameYearStart = Date.UTC(sampleYear, Number(month) - 1, Number(startDay))
+      return observedTime >= sameYearStart && observedTime < sameYearStart + tripDays * 86400000
+    })
+    if (matchesTripPeriod && Number.isFinite(lows[index]) && Number.isFinite(highs[index])) nearby.push(index)
   })
   if (!nearby.length) return null
 
@@ -166,31 +176,35 @@ async function climateEstimate(latitude: number, longitude: number, departure: s
     rainChance,
     source: 'climate',
     location,
-    coverage: `${endYear - startYear + 1}-year average near these dates`,
-    note: 'This is a historical climate pattern, not a trip-date forecast. Conditions vary year to year.',
+    coverage: `${endYear - startYear + 1}-year average for this trip period`,
+    latitude: latitude ?? undefined,
+    longitude: longitude ?? undefined,
+    note: 'This is a historical climate pattern across these trip dates, not a trip-date forecast. Conditions vary year to year.',
   }
 }
 
-export async function estimateTripWeather(destination: string, departure: string, returnDate: string): Promise<WeatherEstimate> {
+export async function estimateTripWeather(destination: string, departure: string, returnDate: string, coordinates?: { latitude: number; longitude: number }): Promise<WeatherEstimate> {
   const locationName = destination.trim()
-  let latitude: number | null = null
-  let longitude: number | null = null
+  let latitude = coordinates && Number.isFinite(coordinates.latitude) ? coordinates.latitude : null
+  let longitude = coordinates && Number.isFinite(coordinates.longitude) ? coordinates.longitude : null
   let resolvedLocation = locationName
   let lookupNote: string | undefined
 
-  try {
-    const geocodingUrl = new URL('https://geocoding-api.open-meteo.com/v1/search')
-    geocodingUrl.search = new URLSearchParams({ name: locationName, count: '1', language: 'en', format: 'json' }).toString()
-    const geocodingResponse = await fetch(geocodingUrl)
-    if (!geocodingResponse.ok) throw new Error(`Location search returned ${geocodingResponse.status}`)
-    const geocoding = await geocodingResponse.json() as { results?: GeocodingResult[] }
-    const result = geocoding.results?.[0]
-    if (!result) throw new Error('No matching location was found')
-    latitude = result.latitude
-    longitude = result.longitude
-    resolvedLocation = result.country ? `${result.name}, ${result.country}` : result.name
-  } catch {
-    lookupNote = 'Could not verify the destination location. This is a broad seasonal estimate; check the destination details.'
+  if (latitude === null || longitude === null) {
+    try {
+      const geocodingUrl = new URL('https://geocoding-api.open-meteo.com/v1/search')
+      geocodingUrl.search = new URLSearchParams({ name: locationName, count: '1', language: 'en', format: 'json' }).toString()
+      const geocodingResponse = await fetch(geocodingUrl)
+      if (!geocodingResponse.ok) throw new Error(`Location search returned ${geocodingResponse.status}`)
+      const geocoding = await geocodingResponse.json() as { results?: GeocodingResult[] }
+      const result = geocoding.results?.[0]
+      if (!result) throw new Error('No matching location was found')
+      latitude = result.latitude
+      longitude = result.longitude
+      resolvedLocation = result.country ? `${result.name}, ${result.country}` : result.name
+    } catch {
+      lookupNote = 'Could not verify the destination location. This is a broad seasonal estimate; check the destination details.'
+    }
   }
 
   const now = new Date()
@@ -211,26 +225,38 @@ export async function estimateTripWeather(destination: string, departure: string
         longitude: String(longitude),
         daily: 'weather_code,temperature_2m_min,temperature_2m_max,precipitation_probability_max',
         timezone: 'auto',
-        start_date: forecastStart.toISOString().slice(0, 10),
-        end_date: forecastEnd.toISOString().slice(0, 10),
+        forecast_days: '16',
       }).toString()
       const response = await fetch(forecastUrl)
       if (!response.ok) throw new Error(`Forecast returned ${response.status}`)
       const forecast = await response.json() as ForecastResponse
       const daily = forecast.daily
-      const lows = daily?.temperature_2m_min?.filter(Number.isFinite) ?? []
-      const highs = daily?.temperature_2m_max?.filter(Number.isFinite) ?? []
-      const rain = daily?.precipitation_probability_max?.filter(Number.isFinite) ?? []
+      const forecastDates = daily?.time ?? []
+      const lows = daily?.temperature_2m_min ?? []
+      const highs = daily?.temperature_2m_max ?? []
+      const rain = daily?.precipitation_probability_max ?? []
       const codes = daily?.weather_code ?? []
-      if (!lows.length || !highs.length) throw new Error('The forecast did not include daily temperatures')
-      const minTemp = Math.round(Math.min(...lows))
-      const maxTemp = Math.round(Math.max(...highs))
-      const rainChance = Math.round(rain.length ? Math.max(...rain) : 0)
-      const category = categoryFor(maxTemp, rainChance, codes)
-      const representativeCode = codes.reduce((counts, code) => counts.set(code, (counts.get(code) ?? 0) + 1), new Map<number, number>())
+      const forecastIndices = forecastDates.reduce<number[]>((indices, date, index) => {
+        if (date >= departure && date <= returnDate && Number.isFinite(lows[index]) && Number.isFinite(highs[index])) indices.push(index)
+        return indices
+      }, [])
+      const selectedDates = forecastIndices.map((index) => forecastDates[index])
+      const selectedLows = forecastIndices.map((index) => lows[index]).filter((value): value is number => typeof value === 'number' && Number.isFinite(value))
+      const selectedHighs = forecastIndices.map((index) => highs[index]).filter((value): value is number => typeof value === 'number' && Number.isFinite(value))
+      const selectedRain = forecastIndices.map((index) => rain[index]).filter((value): value is number => typeof value === 'number' && Number.isFinite(value))
+      const selectedCodes = forecastIndices.map((index) => codes[index]).filter((code): code is number => typeof code === 'number' && Number.isFinite(code))
+      const coveredStart = selectedDates[0]
+      const coveredEnd = selectedDates[selectedDates.length - 1]
+      if (!coveredStart || !coveredEnd || !selectedLows.length || !selectedHighs.length) throw new Error('The forecast did not include dates in the selected trip period')
+      const minTemp = Math.round(Math.min(...selectedLows))
+      const maxTemp = Math.round(Math.max(...selectedHighs))
+      const rainChance = Math.round(selectedRain.length ? selectedRain.reduce((sum, chance) => sum + chance, 0) / selectedRain.length : 0)
+      const category = categoryFor(maxTemp, rainChance, selectedCodes)
+      const representativeCode = selectedCodes.reduce((counts, code) => counts.set(code, (counts.get(code) ?? 0) + 1), new Map<number, number>())
       const mostCommonCode = [...representativeCode.entries()].sort((a, b) => b[1] - a[1])[0]?.[0]
       const summary = mostCommonCode === undefined ? 'Forecast available' : weatherCodeLabels[mostCommonCode] ?? 'Variable conditions'
-      const partial = forecastEnd < tripEnd
+      const partial = coveredStart > departure || coveredEnd < returnDate
+      const formatDate = (date: string) => new Date(`${date}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
       return {
         category,
         summary,
@@ -240,8 +266,10 @@ export async function estimateTripWeather(destination: string, departure: string
         source: 'forecast',
         location: resolvedLocation,
         coverage: partial
-          ? `${forecastStart.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}–${forecastEnd.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}`
-          : `${lows.length} day${lows.length === 1 ? '' : 's'} of forecast`,
+          ? `${formatDate(coveredStart)}–${formatDate(coveredEnd)}`
+          : `${selectedLows.length} day${selectedLows.length === 1 ? '' : 's'} of forecast`,
+        latitude: latitude ?? undefined,
+        longitude: longitude ?? undefined,
         note: partial ? 'The forecast is available for the first part of this trip. Later dates are outside the forecast window.' : undefined,
       }
     } catch {
@@ -251,12 +279,13 @@ export async function estimateTripWeather(destination: string, departure: string
 
   if (latitude !== null && longitude !== null) {
     try {
-      const climate = await climateEstimate(latitude, longitude, departure, resolvedLocation)
+      const climate = await climateEstimate(latitude, longitude, departure, returnDate, resolvedLocation)
       if (climate) return climate
     } catch {
       lookupNote = 'Historical climate data is temporarily unavailable. Showing a broad seasonal estimate instead.'
     }
-    return seasonalEstimate(latitude, departure, resolvedLocation, lookupNote)
+    const estimate = seasonalEstimate(latitude, departure, resolvedLocation, lookupNote)
+    return { ...estimate, latitude, longitude }
   }
   return seasonalEstimate(40, departure, locationName, lookupNote, true)
 }

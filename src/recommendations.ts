@@ -1,22 +1,12 @@
-import type { Clothing, LearningProfile, Outfit, OutfitSuggestion, PackingItem, Trip } from './types'
+import type { Clothing, LearningProfile, Outfit, OutfitInteraction, OutfitSuggestion, PackingItem, Trip } from './types'
 import { defaultChecklist } from './data'
 import { learnedItemScore, initialLearningProfile } from './learning'
+import { createOutfitKnnScorer } from './knn'
+import { activityFit } from './activityFeatures'
+import { syntheticInteractions } from './syntheticDataset'
 
 const topCategories = new Set(['T-shirts', 'Shirts'])
 const bottomCategories = new Set(['Trousers', 'Jeans', 'Shorts', 'Skirts'])
-
-const activityFit: Record<string, string[]> = {
-  sightseeing: ['T-shirts', 'Shirts', 'Jeans', 'Trousers', 'Shoes', 'Accessories'],
-  'city exploration': ['T-shirts', 'Shirts', 'Jeans', 'Trousers', 'Shoes', 'Accessories'],
-  beach: ['Shorts', 'Dresses', 'T-shirts', 'Shoes', 'Accessories'],
-  'business meetings': ['Shirts', 'Trousers', 'Shoes', 'Jackets', 'Dresses'],
-  'formal dinners': ['Shirts', 'Trousers', 'Shoes', 'Dresses', 'Jackets'],
-  nightlife: ['Shirts', 'Trousers', 'Dresses', 'Shoes', 'Accessories'],
-  hiking: ['T-shirts', 'Trousers', 'Shorts', 'Shoes', 'Jackets'],
-  sports: ['T-shirts', 'Shorts', 'Shoes', 'Jackets'],
-  shopping: ['T-shirts', 'Shirts', 'Jeans', 'Trousers', 'Shoes', 'Accessories'],
-  relaxation: ['T-shirts', 'Shorts', 'Dresses', 'Shoes'],
-}
 
 function activityScore(item: Clothing, activities: string[]) {
   const category = item.category
@@ -74,17 +64,34 @@ function estimatedLitres(item: Clothing) {
 
 export function recommendOutfits(
   wardrobe: Clothing[],
-  trip: Pick<Trip, 'activities' | 'preferences' | 'weather' | 'weatherEstimate'>,
+  trip: Pick<Trip, 'activities' | 'preferences' | 'weather' | 'weatherEstimate' | 'destination' | 'departure' | 'returnDate'>,
   learning: LearningProfile = initialLearningProfile,
   bagCapacity = 38,
+  interactions: OutfitInteraction[] = syntheticInteractions,
 ): Outfit[] {
   const count = Math.max(1, Math.min(trip.preferences.outfitCount, 8))
   const activities = trip.activities.length ? trip.activities : ['Sightseeing']
+  const scoreWithNeighbors = new Map(activities.map((activity) => [activity, createOutfitKnnScorer(interactions, {
+    destination: trip.destination,
+    weatherCategory: trip.weather,
+    tripPeriod: `${trip.departure} to ${trip.returnDate}`,
+    activity,
+    activities,
+  })]))
   const tops = wardrobe.filter((item) => topCategories.has(item.category))
   const bottoms = wardrobe.filter((item) => bottomCategories.has(item.category))
   const dresses = wardrobe.filter((item) => item.category === 'Dresses')
   const shoes = wardrobe.filter((item) => item.category === 'Shoes')
   const candidates: Array<{ items: Clothing[]; activity: string; score: number; hybridActivity?: string }> = []
+  const coldTrip = (trip.weatherEstimate?.minTemp ?? Number.POSITIVE_INFINITY) <= 8
+  const jackets = wardrobe.filter((item) => item.category === 'Jackets')
+  const weatherLayer = trip.weather === 'Rainy'
+    ? jackets.find((item) => /waterproof|rain|trench/i.test(item.name))
+    : coldTrip
+      ? jackets.find((item) => /puffer|wool|heavy|winter|insulated|coat/i.test(item.name))
+      : trip.weather === 'Cool & crisp'
+        ? [...jackets].sort((a, b) => weatherScore(b, trip.weather) - weatherScore(a, trip.weather))[0]
+        : undefined
   const combinations: Clothing[][] = tops.length && bottoms.length
     ? tops.flatMap((top) => bottoms.flatMap((bottom) => shoes.length
       ? shoes.map((shoe) => [top, bottom, shoe])
@@ -98,7 +105,9 @@ export function recommendOutfits(
   for (const items of combinations) {
     if (new Set(items.map((item) => item.id)).size !== items.length) continue
     for (const activity of activities) {
-      const score = items.reduce((total, item) => total + itemScore(item, [activity], trip.weather, learning), 0) + colorHarmony(items)
+      const score = items.reduce((total, item) => total + itemScore(item, [activity], trip.weather, learning), 0)
+        + colorHarmony(items)
+        + (scoreWithNeighbors.get(activity)?.(weatherLayer && !items.some((item) => item.id === weatherLayer.id) ? [...items, weatherLayer] : items) ?? 0)
       const hybridActivity = activities.find((other) => other !== activity && items.reduce((total, item) => total + activityScore(item, [other]), 0) >= 5)
       candidates.push({ items, activity, score: score + (hybridActivity ? 2 : 0), hybridActivity })
     }
@@ -135,16 +144,6 @@ export function recommendOutfits(
       estimatedClothingSpace += estimatedLitres(item)
     })
   }
-
-  const coldTrip = (trip.weatherEstimate?.minTemp ?? Number.POSITIVE_INFINITY) <= 8
-  const jackets = wardrobe.filter((item) => item.category === 'Jackets')
-  const weatherLayer = trip.weather === 'Rainy'
-    ? jackets.find((item) => /waterproof|rain|trench/i.test(item.name))
-    : coldTrip
-      ? jackets.find((item) => /puffer|wool|heavy|winter|insulated|coat/i.test(item.name))
-      : trip.weather === 'Cool & crisp'
-        ? [...jackets].sort((a, b) => weatherScore(b, trip.weather) - weatherScore(a, trip.weather))[0]
-        : undefined
 
   return selected.map(({ items: baseItems, activity, hybridActivity }, index) => {
     const items = weatherLayer && !baseItems.some((item) => item.id === weatherLayer.id)

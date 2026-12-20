@@ -31,6 +31,8 @@ export type WeatherEstimate = {
   source: 'forecast' | 'climate' | 'seasonal' | 'fallback'
   location: string
   coverage: string
+  latitude?: number
+  longitude?: number
   note?: string
 }
 
@@ -83,4 +85,19 @@ export type LearningProfile = {
   colorPreference: Record<string, number>
   categoryPreference: Record<string, number>
   feedbackCount: number
+}
+
+export type InteractionItem = Pick<Clothing, 'name' | 'category' | 'color'>
+
+export type OutfitInteraction = {
+  userName: string
+  destination: string
+  weather: string
+  weatherCategory: string
+  tripPeriod: string
+  activity: string
+  tripActivities?: string[]
+  season: string
+  items: InteractionItem[]
+  choice: 'like' | 'dislike'
 }

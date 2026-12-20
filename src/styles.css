@@ -953,6 +953,12 @@ body{background:#edf0f8}
 .learning-card p{font-size:10px;line-height:1.55;color:#727b9b;margin:4px 0 0}
 .learning-count{font-size:9px;color:#6863b4;white-space:nowrap}
 .learning-card-icon{width:33px;height:33px;border-radius:10px;background:#e4e6ff;display:grid;place-items:center;flex:none}
+.dataset-card{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:12px;padding:14px 16px;border:1px solid #e8e6df;border-radius:9px;background:#fffefa}
+.dataset-card>div{flex:1}
+.dataset-card strong{font-size:11px;color:#3e4e57}
+.dataset-card p{font-size:10px;line-height:1.5;color:#78858a;margin:4px 0}
+.dataset-card small{font-size:9px;line-height:1.5;color:#9aa0a0}
+.dataset-card .button{font-size:10px;flex:none}
 .learning-preview{margin:12px 0 0 52px;display:flex;align-items:center;gap:8px;padding:10px;border-radius:8px;font-size:9px}
 .learning-banner{margin-bottom:12px;padding:11px 12px;border-radius:9px;display:flex;align-items:center;gap:9px}
 .learning-banner>span{width:29px;height:29px;border-radius:9px;background:#dfe5ff;display:grid;place-items:center}
@@ -1009,6 +1015,8 @@ body{background:#edf0f8}
   .auth-copy>p{font-size:12px}
   .auth-actions .button-large{font-size:12px}
   .auth-form label{font-size:11px}
+  .dataset-card{align-items:flex-start;flex-direction:column;gap:11px;padding:13px}
+  .dataset-card .button{width:100%}
 }
 
 /* Bright, tactile travel-game styling inspired by the supplied mobile reference. */
