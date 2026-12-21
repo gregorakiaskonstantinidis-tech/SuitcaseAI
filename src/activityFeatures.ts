@@ -1,14 +1,14 @@
 export const activityFit: Record<string, string[]> = {
   sightseeing: ['T-shirts', 'Shirts', 'Jeans', 'Trousers', 'Shoes', 'Accessories'],
   'city exploration': ['T-shirts', 'Shirts', 'Jeans', 'Trousers', 'Shoes', 'Accessories'],
-  beach: ['Shorts', 'Dresses', 'T-shirts', 'Shoes', 'Accessories'],
+  beach: ['Swimwear', 'Cover-ups', 'Shorts', 'Dresses', 'T-shirts', 'Shoes', 'Accessories'],
   'business meetings': ['Shirts', 'Trousers', 'Shoes', 'Jackets', 'Dresses'],
   'formal dinners': ['Shirts', 'Trousers', 'Shoes', 'Dresses', 'Jackets'],
   nightlife: ['Shirts', 'Trousers', 'Dresses', 'Shoes', 'Accessories'],
   hiking: ['T-shirts', 'Trousers', 'Shorts', 'Shoes', 'Jackets'],
-  sports: ['T-shirts', 'Shorts', 'Shoes', 'Jackets'],
+  sports: ['T-shirts', 'Trousers', 'Shorts', 'Shoes', 'Jackets'],
   shopping: ['T-shirts', 'Shirts', 'Jeans', 'Trousers', 'Shoes', 'Accessories'],
-  relaxation: ['T-shirts', 'Shorts', 'Dresses', 'Shoes'],
+  relaxation: ['T-shirts', 'Cover-ups', 'Shorts', 'Dresses', 'Shoes'],
 }
 
 const relatedActivities = [

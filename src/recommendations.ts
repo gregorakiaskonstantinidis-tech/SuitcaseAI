@@ -5,14 +5,16 @@ import { createOutfitKnnScorer } from './knn'
 import { activityFit } from './activityFeatures'
 import { syntheticInteractions } from './syntheticDataset'
 
-const topCategories = new Set(['T-shirts', 'Shirts'])
+const topCategories = new Set(['T-shirts', 'Shirts', 'Cover-ups'])
 const bottomCategories = new Set(['Trousers', 'Jeans', 'Shorts', 'Skirts'])
 
 function activityScore(item: Clothing, activities: string[]) {
   const category = item.category
   const text = `${item.name} ${category}`.toLowerCase()
+  const activityTags = item.activityTags?.map((activity) => activity.toLowerCase()) ?? []
   return activities.reduce((score, activity) => {
     const key = activity.toLowerCase()
+    if (activityTags.length) return score + (activityTags.includes(key) ? 5 : -1)
     const match = Object.keys(activityFit).find((knownActivity) => key.includes(knownActivity) || knownActivity.includes(key))
     if (match) return score + (activityFit[match].includes(category) ? 3 : 0)
     if (/business|meeting|formal|office|interview/.test(text)) return score + (/business|formal|dinner/.test(key) ? 3 : 0)
@@ -25,18 +27,18 @@ function activityScore(item: Clothing, activities: string[]) {
 function weatherScore(item: Clothing, weather: string) {
   const name = item.name.toLowerCase()
   if (weather === 'Warm & sunny') {
-    if (['Shorts', 'Dresses', 'T-shirts'].includes(item.category) || /linen|lightweight|cotton/.test(name)) return 3
+    if (['Shorts', 'Dresses', 'T-shirts', 'Swimwear', 'Cover-ups'].includes(item.category) || /linen|lightweight|cotton/.test(name)) return 3
     if (item.category === 'Jackets' || /wool|heavy|winter/.test(name)) return -3
     return 1
   }
   if (weather === 'Cool & crisp') {
     if (['Jackets', 'Trousers', 'Jeans'].includes(item.category)) return 4
-    if (item.category === 'Shorts') return -3
+    if (['Shorts', 'Swimwear'].includes(item.category)) return -3
     return 1
   }
   if (weather === 'Rainy') {
     if (item.category === 'Jackets' || /waterproof|rain|boot/i.test(name)) return 4
-    if (item.category === 'Shorts') return -2
+    if (['Shorts', 'Swimwear'].includes(item.category)) return -2
     return 1
   }
   return 2
@@ -57,6 +59,7 @@ function estimatedLitres(item: Clothing) {
   if (item.category === 'Shoes') return 2.2
   if (item.category === 'Jackets') return 3.5
   if (item.category === 'Dresses') return 1.6
+  if (item.category === 'Swimwear' || item.category === 'Cover-ups') return 0.6
   if (bottomCategories.has(item.category)) return 1.2
   if (item.category === 'Accessories') return 0.6
   return 0.7
@@ -81,6 +84,8 @@ export function recommendOutfits(
   const tops = wardrobe.filter((item) => topCategories.has(item.category))
   const bottoms = wardrobe.filter((item) => bottomCategories.has(item.category))
   const dresses = wardrobe.filter((item) => item.category === 'Dresses')
+  const swimwear = wardrobe.filter((item) => item.category === 'Swimwear')
+  const coverUps = wardrobe.filter((item) => item.category === 'Cover-ups')
   const shoes = wardrobe.filter((item) => item.category === 'Shoes')
   const candidates: Array<{ items: Clothing[]; activity: string; score: number; hybridActivity?: string }> = []
   const coldTrip = (trip.weatherEstimate?.minTemp ?? Number.POSITIVE_INFINITY) <= 8
@@ -101,6 +106,16 @@ export function recommendOutfits(
       : tops.length
         ? tops.flatMap((top) => shoes.length ? shoes.map((shoe) => [top, shoe]) : [[top]])
         : bottoms.flatMap((bottom) => shoes.length ? shoes.map((shoe) => [bottom, shoe]) : [[bottom]])
+
+  if (swimwear.length) {
+    const beachShoes: Array<Clothing | undefined> = shoes.length ? shoes : [undefined]
+    const beachCoverUps: Array<Clothing | undefined> = coverUps.length ? coverUps : [undefined]
+    combinations.push(...swimwear.flatMap((swimsuit) =>
+      beachCoverUps.flatMap((coverUp) => beachShoes.map((shoe) =>
+        [swimsuit, coverUp, shoe].filter((item): item is Clothing => Boolean(item)),
+      )),
+    ))
+  }
 
   for (const items of combinations) {
     if (new Set(items.map((item) => item.id)).size !== items.length) continue

@@ -4,6 +4,7 @@ export type Clothing = {
   category: string
   color: string
   image: string
+  activityTags?: string[]
 }
 
 export type Luggage = {
@@ -97,6 +98,7 @@ export type OutfitInteraction = {
   tripPeriod: string
   activity: string
   tripActivities?: string[]
+  activityMatch?: 'matched' | 'mismatched'
   season: string
   items: InteractionItem[]
   choice: 'like' | 'dislike'

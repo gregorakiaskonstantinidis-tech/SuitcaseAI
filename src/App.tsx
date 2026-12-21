@@ -10,11 +10,11 @@ import { activitiesList, activityIcon, defaultChecklist, initialLuggage, initial
 import { recommendMissingItems, recommendOutfits, recommendPacking, usageEstimate } from './recommendations'
 import { initialLearningProfile, learnedProfileSummary, recordOutfitFeedback } from './learning'
 import { estimateTripWeather, searchCities, type CitySuggestion } from './weather'
-import { createOutfitInteraction, syntheticDatasetCsv, syntheticInteractions } from './syntheticDataset'
+import { createOutfitInteraction, syntheticDatasetCsv, syntheticDatasetStats, syntheticInteractions } from './syntheticDataset'
 import type { Clothing, LearningProfile, Luggage, Outfit, OutfitInteraction, PackingItem, Trip, WeatherEstimate } from './types'
 
 type Modal = 'clothing' | 'luggage' | null
-const categories = ['All items', 'T-shirts', 'Shirts', 'Trousers', 'Jeans', 'Shorts', 'Dresses', 'Skirts', 'Jackets', 'Shoes', 'Accessories']
+const categories = ['All items', 'T-shirts', 'Shirts', 'Trousers', 'Jeans', 'Shorts', 'Swimwear', 'Cover-ups', 'Dresses', 'Skirts', 'Jackets', 'Shoes', 'Accessories']
 const imageFallback = 'https://images.unsplash.com/photo-1483985988355-763728e1935b?auto=format&fit=crop&w=800&q=85'
 
 function readStorage<T>(key: string, fallback: T): T {
@@ -97,16 +97,79 @@ function App() {
   const recommendationInteractions = useMemo(() => [...outfitInteractions, ...syntheticInteractions], [outfitInteractions])
 
   useEffect(() => {
-    const migrationKey = 'suitcaseai-wardrobe-catalog-v3'
+    const migrationKey = 'suitcaseai-wardrobe-catalog-v5'
     if (localStorage.getItem(migrationKey)) return
+    const previousStarterNames = new Map([
+      ['c1', 'Linen button-up'],
+      ['c3', 'Tailored wide-leg trousers'],
+      ['c5', 'Lightweight trench'],
+      ['c7', 'Black leather loafers'],
+      ['c8', 'Knit midi dress'],
+      ['c12', 'Lightweight knit'],
+      ['c14', 'Relaxed crew-neck tee'],
+      ['c15', 'Ribbed tank top'],
+      ['c18', 'Forest green pocket tee'],
+      ['c19', 'Lavender soft tee'],
+      ['c23', 'Black satin blouse'],
+      ['c24', 'Rust check overshirt'],
+      ['c27', 'Burgundy blouse'],
+      ['c29', 'Charcoal pleated trousers'],
+      ['c30', 'Olive tapered trousers'],
+      ['c31', 'Black tailored trousers'],
+      ['c32', 'Relaxed linen trousers'],
+      ['c37', 'Navy tailored shorts'],
+      ['c38', 'Olive hiking shorts'],
+      ['c39', 'Black wrap skirt'],
+      ['c40', 'Pleated midi skirt'],
+      ['c41', 'Floral day dress'],
+      ['c42', 'Black slip dress'],
+      ['c43', 'Linen shirt dress'],
+      ['c44', 'Terracotta wrap dress'],
+      ['c45', 'Light denim jacket'],
+      ['c46', 'Water-resistant shell'],
+      ['c47', 'Wool blend coat'],
+      ['c48', 'Quilted puffer jacket'],
+      ['c49', 'Soft cardigan'],
+      ['c50', 'Trail running shoes'],
+      ['c51', 'Leather ankle boots'],
+      ['c52', 'Strappy sandals'],
+      ['c53', 'Black ballet flats'],
+      ['c54', 'Canvas walking shoes'],
+      ['c61', 'Quick-dry running tee'],
+      ['c63', 'Stretch running tights'],
+      ['c64', 'Lightweight running shorts'],
+      ['c65', 'Technical training jacket'],
+      ['c67', 'Quick-dry hiking shirt'],
+      ['c68', 'Stretch trekking trousers'],
+      ['c69', 'Trail cargo shorts'],
+      ['c70', 'Waterproof hiking shell'],
+      ['c71', 'Trail hiking boots'],
+      ['c74', 'Charcoal suit trousers'],
+      ['c76', 'Formal evening dress'],
+      ['c77', 'Polished dress heels'],
+      ['c78', 'Beach swim shorts'],
+      ['c80', 'Packable beach sandals'],
+      ['c81', 'Satin nightlife top'],
+      ['c82', 'Dark straight evening trousers'],
+      ['c83', 'Statement ankle boots'],
+      ['c84', 'Soft lounge T-shirt'],
+      ['c87', 'Packable travel chinos'],
+      ['c88', 'Cushioned walking sneakers'],
+      ['c90', 'Tailored pencil skirt'],
+      ['c91', 'Packable hiking fleece'],
+      ['c92', 'Linen beach dress'],
+      ['c94', 'Water-resistant trail shoes'],
+    ])
     setWardrobe((current) => {
       const currentIds = new Set(current.map((item) => item.id))
       const startersById = new Map(initialWardrobe.map((item) => [item.id, item]))
       const refreshed = current.map((item) => {
         const starter = startersById.get(item.id)
-        return starter && !item.image.startsWith('data:')
-          ? { ...item, image: starter.image }
-          : item
+        if (!starter) return item
+        const isUneditedStarter = previousStarterNames.get(item.id) === item.name
+        return isUneditedStarter
+          ? { ...starter, image: item.image.startsWith('data:') ? item.image : starter.image }
+          : { ...item, image: item.image.startsWith('data:') ? item.image : starter.image }
       })
       return [
         ...refreshed,
@@ -424,7 +487,7 @@ function ProfilePage({ profile, onSave, learning, onLogout }: { profile: { name:
       <form className="settings-card" onSubmit={(event) => { event.preventDefault(); onSave({ name: form.name.trim(), email: form.email.trim() }); setSaved(true); window.setTimeout(() => setSaved(false), 2500) }}><div className="card-heading"><div><div className="eyebrow">YOUR DETAILS</div><h2>Make it personal</h2></div><UserRound size={19} /></div><label>Full name<input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required /></label><label>Email address<input type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} /></label><div className="settings-buttons"><button className="button button-primary" type="submit">{saved ? <><Check size={16} /> Saved</> : 'Save changes'}</button><button className="button button-outline danger-outline" type="button" onClick={onLogout}>Log out</button></div></form>
     </div>
     <div className="learning-card"><span className="learning-card-icon"><Sparkles size={19} /></span><div><strong>Your style, learned as you go</strong><p>{learnedProfileSummary(learning)} Rate outfit ideas with a thumbs-up or down; your feedback stays on this device.</p></div><span className="learning-count">{learning.feedbackCount} ratings</span></div>
-    <div className="dataset-card"><div><strong>Try the outfit recommender dataset</strong><p>10,000 synthetic outfit ratings from 200 travelers, ready to explore in a spreadsheet or use in your own model.</p><small>CSV · one row per rated outfit · includes trip weather, dates, destination, clothing attributes, and choice</small></div><button className="button button-outline" onClick={downloadSyntheticDataset}><Download size={15} /> Download CSV</button></div>
+    <div className="dataset-card"><div><strong>Try the outfit recommender dataset</strong><p>{syntheticDatasetStats.rows.toLocaleString()} synthetic outfit ratings across {syntheticDatasetStats.destinations.toLocaleString()} destinations, covering all {activitiesList.length} trip activities.</p><small>CSV · 1,000 examples per activity · 500 matched likes and 500 mismatched dislikes per activity</small></div><button className="button button-outline" onClick={downloadSyntheticDataset}><Download size={15} /> Download CSV</button></div>
     <div className="privacy-note"><span><Heart size={16} /></span><div><strong>Your things are yours.</strong><p>This prototype saves your wardrobe, trips, and preferences only in this browser.</p></div></div>
   </div>
 }
@@ -552,7 +615,9 @@ function TripWizard({ wardrobe, luggage, trips, learning, interactions, onSave, 
     checklist: [],
     createdAt: existing?.createdAt ?? '',
   }
-  const generatedOutfits = useMemo(() => recommendOutfits(wardrobe, recommendationTrip, learning, selectedBag?.capacity, interactions), [wardrobe, form.destination, form.departure, form.returnDate, form.luggageId, form.activities, form.weather, form.outfitCount, form.reuse, form.hybrid, form.laundry, weatherEstimate, learning, selectedBag?.capacity, interactions])
+  const generatedOutfits = useMemo(() => step >= 3
+    ? recommendOutfits(wardrobe, recommendationTrip, learning, selectedBag?.capacity, interactions)
+    : [], [step, wardrobe, form.destination, form.departure, form.returnDate, form.activities, form.weather, form.outfitCount, form.reuse, form.hybrid, weatherEstimate, learning, selectedBag?.capacity, interactions])
   const outfits = draftOutfits ?? generatedOutfits
   const suggestedPacking = useMemo(() => recommendPacking(wardrobe, outfits, days, form.laundry, form.weather), [wardrobe, outfits, days, form.laundry, form.weather])
   const packing = draftPacking ?? suggestedPacking
@@ -733,12 +798,42 @@ function TripWizard({ wardrobe, luggage, trips, learning, interactions, onSave, 
       {step === 0 && <div className="wizard-step-content"><StepIntro icon={<MapPin size={20} />} eyebrow="STEP 1 · TRIP & DATES" title="Where are we going?" description="Choose your destination and dates." /><div className="form-grid"><div className="field-full city-field"><label htmlFor="trip-destination">Destination</label><div className="city-autocomplete" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setCityInputFocused(false) }}><input id="trip-destination" role="combobox" aria-autocomplete="list" aria-expanded={cityInputFocused && form.destination.trim().length >= 2} aria-controls="city-suggestions" aria-activedescendant={activeCityIndex >= 0 ? `city-option-${activeCityIndex}` : undefined} value={form.destination} onFocus={() => setCityInputFocused(true)} onChange={(event) => { setSelectedLocation(null); setField('destination', event.target.value); setActiveCityIndex(-1) }} onKeyDown={handleCityKeyDown} placeholder="e.g. Copenhagen, Denmark" autoFocus />{cityInputFocused && form.destination.trim().length >= 2 && <div className="city-suggestions" id="city-suggestions" role="listbox" aria-label="City suggestions">{citySearchStatus === 'loading' && <div className="city-suggestion-message">Finding cities…</div>}{citySearchStatus === 'error' && <div className="city-suggestion-message">City suggestions are unavailable right now.</div>}{citySearchStatus === 'ready' && citySuggestions.length === 0 && <div className="city-suggestion-message">No matching cities found.</div>}{citySuggestions.map((city, index) => <button id={`city-option-${index}`} key={`${city.name}-${city.admin1}-${city.country}-${city.latitude}-${city.longitude}`} type="button" role="option" aria-selected={activeCityIndex === index} className={`city-suggestion ${activeCityIndex === index ? 'active' : ''}`} onMouseEnter={() => setActiveCityIndex(index)} onClick={() => selectCity(city)}><MapPin size={15} /><span><strong>{city.name}</strong><small>{[city.admin1, city.country].filter(Boolean).join(', ')}</small></span></button>)}</div>}</div><small><MapPin size={12} /> Weather updates automatically</small></div><DateRangePicker departure={form.departure} returnDate={form.returnDate} onChange={(departure, returnDate) => { setField('departure', departure); setField('returnDate', returnDate) }} /></div>{form.departure && form.returnDate && <div className="duration-pill"><CalendarDays size={15} /> <strong>{days} days</strong> away</div>}<div className="wizard-weather"><WeatherCard estimate={weatherEstimate} loading={weatherStatus === 'loading'} /></div></div>}
       {step === 1 && <div className="wizard-step-content"><StepIntro icon={<LuggageIcon size={20} />} eyebrow="STEP 2 · SUITCASE" title="Choose your suitcase." description="Pick the bag you’ll take." />{luggage.length ? <div className="luggage-select-grid">{luggage.map((bag) => <button key={bag.id} className={`luggage-select-card ${form.luggageId === bag.id ? 'chosen' : ''}`} onClick={() => setField('luggageId', bag.id)}><span className="selection-check">{form.luggageId === bag.id && <Check size={13} />}</span><img src={bag.image || imageFallback} alt="" /><div><span className="eyebrow">{bag.type}</span><strong>{bag.name}</strong><small>{bag.capacity}L · {bag.dimensions}</small></div><ArrowUpRight size={16} /></button>)}</div> : <EmptyState title="No bags yet" description="Add a suitcase to continue." action={<button className="button button-primary" onClick={() => navigate('/luggage')}>Add a bag <ArrowRight size={15} /></button>} />}</div>}
       {step === 2 && <div className="wizard-step-content"><StepIntro icon={<Sun size={20} />} eyebrow="STEP 3 · ACTIVITIES" title="What are you doing?" description="Choose all that apply." /><div className="activity-grid">{activitiesList.map((activity) => <button key={activity} className={`activity-option ${form.activities.includes(activity) ? 'selected' : ''}`} onClick={() => toggleActivity(activity)}><span>{activityIcon[activity]}</span><strong>{activity}</strong>{form.activities.includes(activity) && <Check size={14} />}</button>)}</div></div>}
-      {step === 3 && <div className="wizard-step-content"><StepIntro icon={<Sparkles size={20} />} eyebrow="STEP 4 · PACKING LIST" title="What would you like to pack?" description="We’ve picked clothes for your trip. Add or remove any item." /><div className="wizard-packing-summary"><div className="wizard-packing-summary-top"><span><LuggageIcon size={17} /> Bag space</span><strong>{usage}% <small>of {selectedBag?.capacity ?? 38}L</small></strong></div><div className="wizard-capacity-track"><span style={{ width: `${usage}%` }} /></div><small>Space is an estimate.</small></div><div className="wizard-packing-section"><h3>Your clothes <span>{packing.filter((item) => item.wardrobeId).length} items</span></h3><div className="wizard-packing-list">{wardrobe.map((item) => { const selected = packing.some((entry) => entry.wardrobeId === item.id); return <label className={`wizard-packing-row ${selected ? 'included' : ''}`} key={item.id}><input type="checkbox" checked={selected} onChange={() => toggleWardrobePacking(item)} /><img src={item.image || imageFallback} alt="" /><span><strong>{item.name}</strong><small>{item.category}{selected && outfits.some((outfit) => outfit.items.some((piece) => piece.id === item.id)) ? ' · outfit pick' : ''}</small></span><Check size={16} /></label> })}</div></div><div className="wizard-packing-section"><h3>Everyday essentials <span>Change quantity</span></h3><div className="wizard-essentials">{packing.filter((item) => item.category === 'Clothing basics').map((item) => <div className="wizard-essential-row" key={item.id}><span><strong>{item.name}</strong><small>{form.laundry ? 'Laundry planned' : `${days} days`}</small></span><div className="number-stepper"><button aria-label={`Fewer ${item.name}`} onClick={() => updatePackingItem(item.id, (current) => ({ ...current, quantity: Math.max(0, current.quantity - 1) }))}><ArrowDown size={13} /></button><strong>{item.quantity}</strong><button aria-label={`More ${item.name}`} onClick={() => updatePackingItem(item.id, (current) => ({ ...current, quantity: current.quantity + 1 }))}><ArrowUp size={13} /></button></div></div>)}</div></div><div className="preference-toggles wizard-compact-toggles"><ToggleRow title="Rewear clothes" subtitle="Mix and match to pack less." checked={form.reuse} onChange={(checked) => setField('reuse', checked)} /><ToggleRow title="Do laundry on the trip" subtitle="Pack fewer basics." checked={form.laundry} onChange={(checked) => setField('laundry', checked)} /></div></div>}
+      {step === 3 && <div className="wizard-step-content">
+        <StepIntro icon={<Sparkles size={20} />} eyebrow="STEP 4 · PACKING LIST" title="What would you like to pack?" description="We’ve picked clothes for your trip. Add or remove any item." />
+        <div className="wizard-packing-summary">
+          <div className="wizard-packing-summary-top"><span><LuggageIcon size={17} /> Bag space</span><strong>{usage}% <small>of {selectedBag?.capacity ?? 38}L</small></strong></div>
+          <div className="wizard-capacity-track"><span style={{ width: `${usage}%` }} /></div>
+          <small>Space is an estimate.</small>
+        </div>
+        <div className="wizard-packing-section">
+          <h3>Everyday essentials <span>Change quantity</span></h3>
+          <div className="wizard-essentials">{packing.filter((item) => item.category === 'Clothing basics').map((item) => <div className="wizard-essential-row" key={item.id}><span><strong>{item.name}</strong><small>{form.laundry ? 'Laundry planned' : `${days} days`}</small></span><div className="number-stepper"><button aria-label={`Fewer ${item.name}`} onClick={() => updatePackingItem(item.id, (current) => ({ ...current, quantity: Math.max(0, current.quantity - 1) }))}><ArrowDown size={13} /></button><strong>{item.quantity}</strong><button aria-label={`More ${item.name}`} onClick={() => updatePackingItem(item.id, (current) => ({ ...current, quantity: current.quantity + 1 }))}><ArrowUp size={13} /></button></div></div>)}</div>
+        </div>
+        <div className="preference-toggles wizard-compact-toggles">
+          <ToggleRow title="Rewear clothes" subtitle="Mix and match to pack less." checked={form.reuse} onChange={(checked) => setField('reuse', checked)} />
+          <ToggleRow title="Do laundry on the trip" subtitle="Pack fewer basics." checked={form.laundry} onChange={(checked) => setField('laundry', checked)} />
+        </div>
+        <div className="wizard-actions wizard-packing-actions">
+          <button type="button" className="button button-primary" onClick={next}>Next: Outfits <ArrowRight size={16} /></button>
+        </div>
+        <div className="wizard-packing-section">
+          <h3>Your clothes <span>{packing.filter((item) => item.wardrobeId).length} items</span></h3>
+          <div className="wizard-packing-list">{wardrobe.map((item) => {
+            const selected = packing.some((entry) => entry.wardrobeId === item.id)
+            return <label className={`wizard-packing-row ${selected ? 'included' : ''}`} key={item.id}>
+              <input type="checkbox" checked={selected} onChange={() => toggleWardrobePacking(item)} />
+              <img src={item.image || imageFallback} alt="" />
+              <span><strong>{item.name}</strong><small>{item.category}{selected && outfits.some((outfit) => outfit.items.some((piece) => piece.id === item.id)) ? ' · outfit pick' : ''}</small></span>
+              <Check size={16} />
+            </label>
+          })}</div>
+        </div>
+      </div>}
       {step === 4 && <RecommendedClothingPanel recommendations={recommendedClothing} />}
       {step === 4 && <div className="wizard-step-content"><StepIntro icon={<Shirt size={20} />} eyebrow="STEP 5 · OUTFITS" title="Your outfit ideas." description="Swap pieces or add clothes from your closet." /><div className="preference-block wizard-outfit-count"><div className="preference-label"><strong>Outfit ideas</strong></div><div className="number-stepper"><button aria-label="Fewer outfits" onClick={() => setField('outfitCount', Math.max(1, form.outfitCount - 1))}><ArrowDown size={15} /></button><strong>{form.outfitCount}</strong><button aria-label="More outfits" onClick={() => setField('outfitCount', Math.min(8, form.outfitCount + 1))}><ArrowUp size={15} /></button><span>looks</span></div></div><div className="wizard-outfit-list">{outfits.length ? outfits.map((outfit, outfitIndex) => <article className="wizard-outfit-card" key={outfit.id}><div className="wizard-outfit-heading"><span className="wizard-outfit-badge">LOOK {String(outfitIndex + 1).padStart(2, '0')}</span><strong>{outfit.name}</strong>{outfit.hybrid && <span className="hybrid-badge"><Sparkles size={11} /> HYBRID</span>}</div><p>{outfit.occasion} · {form.weather}</p><div className="wizard-outfit-items">{outfit.items.map((item, itemIndex) => <label className="wizard-outfit-item" key={`${outfit.id}-${item.id}-${itemIndex}`}><img src={item.image || imageFallback} alt="" /><span><strong>{item.name}</strong><small>{item.category}</small></span><select aria-label={`Swap ${item.name}`} value={item.id} onChange={(event) => { const replacement = wardrobe.find((candidate) => candidate.id === event.target.value); if (replacement) updateOutfit(outfitIndex, itemIndex, replacement) }}>{wardrobe.filter((candidate) => candidate.category === item.category).map((candidate) => <option key={candidate.id} value={candidate.id}>{candidate.name}</option>)}</select></label>)}</div><label className="wizard-add-outfit-item"><Plus size={15} /><span>Add a piece</span><select value="" onChange={(event) => addOutfitItem(outfitIndex, event.target.value)}><option value="">Choose clothes…</option>{wardrobe.filter((candidate) => !outfit.items.some((item) => item.id === candidate.id)).map((candidate) => <option key={candidate.id} value={candidate.id}>{candidate.name}</option>)}</select></label>{outfit.note && <div className="hybrid-note"><Sparkles size={12} />{outfit.note}</div>}</article>) : <EmptyState title="Add clothes to your closet" description="Then we can suggest outfits for your trip." action={<button className="button button-outline" onClick={() => navigate('/wardrobe')}>Open closet <ArrowRight size={15} /></button>} />}</div></div>}
       {step === 5 && <div className="wizard-step-content"><StepIntro icon={<CheckCircle2 size={20} />} eyebrow="STEP 6 · CHECKLIST" title="Ready for your trip?" description="Check off the essentials. Add anything we missed." /><div className="review-card wizard-final-summary"><div className="review-destination"><span className="review-map"><MapPin size={20} /></span><div><small>YOUR DESTINATION</small><strong>{form.destination || 'Your next trip'}</strong><span>{dateLabel(form.departure, { month: 'long', day: 'numeric', year: 'numeric' })} – {dateLabel(form.returnDate, { month: 'long', day: 'numeric', year: 'numeric' })} <i /> {days} days</span></div><button onClick={() => setStep(0)}>Edit</button></div><div className="review-divider" /><div className="review-facts"><div><span className="review-icon"><LuggageIcon size={15} /></span><small>YOUR BAG</small><strong>{selectedBag?.name ?? 'Choose a bag'}</strong><span>{selectedBag?.type ?? 'Not selected'}</span></div><div><span className="review-icon"><Sun size={15} /></span><small>YOUR PLANS</small><strong>{activities.length} {activities.length === 1 ? 'activity' : 'activities'}</strong><span>{activities.slice(0, 2).join(', ')}{activities.length > 2 ? ` +${activities.length - 2}` : ''}</span></div><div><span className="review-icon"><Sparkles size={15} /></span><small>PACKING PLAN</small><strong>{outfits.length} outfit ideas</strong><span>{packing.length} items · {usage}% bag use</span></div></div></div><div className="wizard-checklist">{checklist.map((item) => <label className={`wizard-check-row ${item.packed ? 'checked' : ''}`} key={item.id}><input type="checkbox" checked={item.packed} onChange={() => setDraftChecklist((current) => (current ?? checklist).map((entry) => entry.id === item.id ? { ...entry, packed: !entry.packed } : entry))} /><span className="wizard-check-icon"><Check size={14} /></span><span><strong>{item.name}</strong><small>{item.category}</small></span></label>)}</div><form className="wizard-add-checklist" onSubmit={addChecklistItem}><Plus size={16} /><input value={customChecklistItem} onChange={(event) => setCustomChecklistItem(event.target.value)} placeholder="Add a reminder" /><button type="submit" disabled={!customChecklistItem.trim()}>Add</button></form>{weatherEstimate && <WeatherSummary estimate={weatherEstimate} category={form.weather} compact />}<div className="demo-notice"><Sparkles size={15} /><span>Demo packing suggestions, matched to your trip.</span></div></div>}
       {error && <div className="form-error"><CircleHelp size={15} />{error}</div>}
-      <div className="wizard-actions">{step > 0 ? <button className="button button-outline" onClick={() => { setError(''); setStep((current) => current - 1) }}><ArrowLeft size={16} /> Back</button> : <span className="wizard-lock"><CheckCircle2 size={14} /> Your trip is saved privately</span>}<button className="button button-primary" onClick={next}>{step === 5 ? existing ? 'Finish & save changes' : 'Finish & save trip' : `Next: ${wizardTitles[step + 1]}`}{step === 5 ? <Sparkles size={16} /> : <ArrowRight size={16} />}</button></div>
+      <div className="wizard-actions">{step > 0 ? <button className="button button-outline" onClick={() => { setError(''); setStep((current) => current - 1) }}><ArrowLeft size={16} /> Back</button> : <span className="wizard-lock"><CheckCircle2 size={14} /> Your trip is saved privately</span>}{step !== 3 && <button className="button button-primary" onClick={next}>{step === 5 ? existing ? 'Finish & save changes' : 'Finish & save trip' : `Next: ${wizardTitles[step + 1]}`}{step === 5 ? <Sparkles size={16} /> : <ArrowRight size={16} />}</button>}</div>
     </section>
     <div className="wizard-reassurance"><span><Check size={14} /></span> Your wardrobe, plans, and packing list stay on this device.</div>
   </div>
@@ -940,7 +1035,7 @@ function ClothingModal({ item, onClose, onSave }: { item: Clothing | null; onClo
     reader.onerror = () => setColorStatus('Could not read that photo. Try a different image.')
     reader.readAsDataURL(file)
   }
-  return <ModalFrame title={item ? 'Edit this piece' : 'Add to your wardrobe'} onClose={onClose}><form className="modal-form" onSubmit={(event) => { event.preventDefault(); onSave({ id: form.id, name: form.name.trim(), category: form.category, color: form.color || 'Neutral', image: form.image }) }}><label className="upload-zone clothing-upload">{form.image ? <img src={form.image} alt="Clothing preview" /> : <><span><Upload size={19} /></span><strong>Add a photo</strong><small>We’ll match it to your trip automatically</small></>}<input type="file" accept="image/*" onChange={upload} /></label>{colorStatus && <div className="photo-color-status"><Sparkles size={13} />{colorStatus}</div>}<label>What do you call it?<input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} placeholder="e.g. Blue linen shirt" required autoFocus /></label><label>Clothing type<select value={form.category} onChange={(event) => setForm({ ...form, category: event.target.value })}>{categories.slice(1).map((category) => <option key={category}>{category}</option>)}</select></label><div className="auto-match-note"><Sparkles size={16} /><span><strong>No style or activity tags.</strong> SuitcaseAI matches pieces to your trip, weather, and feedback.</span></div><div className="modal-actions"><button type="button" className="button button-outline" onClick={onClose}>Cancel</button><button className="button button-primary" type="submit">{item ? 'Save changes' : 'Add piece'} <ArrowRight size={15} /></button></div></form></ModalFrame>
+  return <ModalFrame title={item ? 'Edit this piece' : 'Add to your wardrobe'} onClose={onClose}><form className="modal-form" onSubmit={(event) => { event.preventDefault(); onSave({ id: form.id, name: form.name.trim(), category: form.category, color: form.color || 'Neutral', image: form.image, activityTags: form.activityTags }) }}><label className="upload-zone clothing-upload">{form.image ? <img src={form.image} alt="Clothing preview" /> : <><span><Upload size={19} /></span><strong>Add a photo</strong><small>We’ll match it to your trip automatically</small></>}<input type="file" accept="image/*" onChange={upload} /></label>{colorStatus && <div className="photo-color-status"><Sparkles size={13} />{colorStatus}</div>}<label>What do you call it?<input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} placeholder="e.g. Blue linen shirt" required autoFocus /></label><label>Clothing type<select value={form.category} onChange={(event) => setForm({ ...form, category: event.target.value })}>{categories.slice(1).map((category) => <option key={category}>{category}</option>)}</select></label><div className="auto-match-note"><Sparkles size={16} /><span>SuitcaseAI matches pieces to your trip, weather, and feedback.</span></div><div className="modal-actions"><button type="button" className="button button-outline" onClick={onClose}>Cancel</button><button className="button button-primary" type="submit">{item ? 'Save changes' : 'Add piece'} <ArrowRight size={15} /></button></div></form></ModalFrame>
 }
 
 function LuggageModal({ item, onClose, onSave }: { item: Luggage | null; onClose: () => void; onSave: (item: Luggage) => void }) {
