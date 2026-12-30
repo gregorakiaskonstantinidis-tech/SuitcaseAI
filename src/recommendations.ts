@@ -252,6 +252,13 @@ export function recommendPacking(wardrobe: Clothing[], outfits: Outfit[], days: 
 }
 
 export function usageEstimate(packing: PackingItem[], capacity: number) {
-  const clothingCount = packing.filter((item) => item.wardrobeId || item.recommendationReason).length
-  return Math.min(96, Math.round((clothingCount * 3.8 + packing.length * 0.7) / Math.max(capacity / 38, 0.5)))
+  const estimatedLitres = packing.reduce((total, item) => {
+    if (item.wardrobeId || item.recommendationReason) return total + item.quantity * 3.8
+    if (item.category === 'Clothing basics') {
+      const basicVolume = item.id === 'sleepwear' ? 1.2 : item.id === 'underwear' || item.id === 'socks' ? 0.22 : 0.7
+      return total + item.quantity * basicVolume
+    }
+    return total + item.quantity * 0.7
+  }, 0)
+  return Math.min(96, Math.round((estimatedLitres / Math.max(capacity, 1)) * 100))
 }

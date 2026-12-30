@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom'
 import {
-  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight, Backpack, CalendarDays, Check, Download,
+  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight, Backpack, CalendarDays, Check,
   CheckCircle2, ChevronLeft, ChevronRight, CircleHelp, CloudRain, CloudSun, Compass, Ellipsis,
   FileCheck2, Heart, Luggage as LuggageIcon, MapPin, Plus, Search, Shirt, Sparkles,
   Sun, ThumbsDown, ThumbsUp, Thermometer, Upload, UserRound, X,
@@ -10,7 +10,7 @@ import { activitiesList, activityIcon, defaultChecklist, initialLuggage, initial
 import { recommendMissingItems, recommendOutfits, recommendPacking, usageEstimate } from './recommendations'
 import { initialLearningProfile, learnedProfileSummary, recordOutfitFeedback } from './learning'
 import { estimateTripWeather, searchCities, type CitySuggestion } from './weather'
-import { createOutfitInteraction, syntheticDatasetCsv, syntheticDatasetStats, syntheticInteractions } from './syntheticDataset'
+import { createOutfitInteraction, syntheticInteractions } from './syntheticDataset'
 import type { Clothing, LearningProfile, Luggage, Outfit, OutfitInteraction, PackingItem, Trip, WeatherEstimate } from './types'
 
 type Modal = 'clothing' | 'luggage' | null
@@ -46,16 +46,6 @@ function nameFromEmail(email: string) {
 
 function profileInitials(name: string) {
   return name.trim().split(/\s+/).filter(Boolean).map((part) => part[0]).slice(0, 2).join('').toUpperCase() || 'T'
-}
-
-function downloadSyntheticDataset() {
-  const file = new Blob([syntheticDatasetCsv()], { type: 'text/csv;charset=utf-8' })
-  const url = URL.createObjectURL(file)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = 'suitcaseai-synthetic-outfit-feedback.csv'
-  link.click()
-  window.setTimeout(() => URL.revokeObjectURL(url), 0)
 }
 
 function dateLabel(date: string, options: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric' }) {
@@ -487,7 +477,6 @@ function ProfilePage({ profile, onSave, learning, onLogout }: { profile: { name:
       <form className="settings-card" onSubmit={(event) => { event.preventDefault(); onSave({ name: form.name.trim(), email: form.email.trim() }); setSaved(true); window.setTimeout(() => setSaved(false), 2500) }}><div className="card-heading"><div><div className="eyebrow">YOUR DETAILS</div><h2>Make it personal</h2></div><UserRound size={19} /></div><label>Full name<input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required /></label><label>Email address<input type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} /></label><div className="settings-buttons"><button className="button button-primary" type="submit">{saved ? <><Check size={16} /> Saved</> : 'Save changes'}</button><button className="button button-outline danger-outline" type="button" onClick={onLogout}>Log out</button></div></form>
     </div>
     <div className="learning-card"><span className="learning-card-icon"><Sparkles size={19} /></span><div><strong>Your style, learned as you go</strong><p>{learnedProfileSummary(learning)} Rate outfit ideas with a thumbs-up or down; your feedback stays on this device.</p></div><span className="learning-count">{learning.feedbackCount} ratings</span></div>
-    <div className="dataset-card"><div><strong>Try the outfit recommender dataset</strong><p>{syntheticDatasetStats.rows.toLocaleString()} synthetic outfit ratings across {syntheticDatasetStats.destinations.toLocaleString()} destinations, covering all {activitiesList.length} trip activities.</p><small>CSV · 1,000 examples per activity · 500 matched likes and 500 mismatched dislikes per activity</small></div><button className="button button-outline" onClick={downloadSyntheticDataset}><Download size={15} /> Download CSV</button></div>
     <div className="privacy-note"><span><Heart size={16} /></span><div><strong>Your things are yours.</strong><p>This prototype saves your wardrobe, trips, and preferences only in this browser.</p></div></div>
   </div>
 }
@@ -790,7 +779,11 @@ function TripWizard({ wardrobe, luggage, trips, learning, interactions, onSave, 
   }
 
   return <div className="page wizard-page">
-    <button className="back-link" onClick={() => navigate(existing ? `/trip/${existing.id}` : '/')}><ArrowLeft size={16} /> {existing ? 'Back to trip' : 'Back to home'}</button>
+    <button className="back-link" onClick={() => {
+      setError('')
+      if (step > 0) setStep((current) => current - 1)
+      else navigate(existing ? `/trip/${existing.id}` : '/')
+    }}><ArrowLeft size={16} /> {step > 0 ? 'Previous step' : existing ? 'Back to trip' : 'Back to home'}</button>
     <div className="wizard-heading"><div><div className="eyebrow">{existing ? 'MAKE IT YOURS' : 'YOUR TRIP, STEP BY STEP'}</div><h1>{existing ? 'Edit your trip' : 'Let’s plan your trip.'}</h1><p>We’ll help with the weather, outfits, and essentials as you go.</p></div><span className="wizard-count">0{step + 1}<i>/</i>0{wizardTitles.length}</span></div>
     <div className="wizard-progress"><div className="wizard-steps">{wizardTitles.map((title, index) => <button key={title} className={`wizard-step ${step === index ? 'current' : ''} ${step > index ? 'complete' : ''}`} onClick={() => index < step && setStep(index)}><span>{step > index ? <Check size={14} /> : `0${index + 1}`}</span><small>{title}</small></button>)}</div><div className="wizard-progress-track"><span style={{ width: `${((step + 1) / wizardTitles.length) * 100}%` }} /></div></div>
     <section className="wizard-card">
@@ -862,7 +855,7 @@ function WeatherSummary({ estimate, category, compact = false }: { estimate: Wea
   const icon = category === 'Rainy' ? <CloudRain size={18} /> : category === 'Warm & sunny' ? <Sun size={18} /> : <CloudSun size={18} />
   return <div className={`weather-summary ${compact ? 'compact' : ''}`}>
     <span className="weather-summary-icon">{icon}</span>
-    <div className="weather-summary-main"><div className="weather-summary-kicker">{sourceLabel} <span>{sourceTag}</span></div><strong>{estimate.summary}</strong><small>{estimate.location} · {estimate.coverage} · <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Weather data by Open-Meteo</a></small></div>
+    <div className="weather-summary-main"><div className="weather-summary-kicker">{sourceLabel} <span>{sourceTag}</span></div><strong>{estimate.summary}</strong><small>{estimate.location} · {estimate.coverage}</small></div>
     <div className="weather-summary-metrics"><span><Thermometer size={14} />{Math.round(estimate.minTemp)}°–{Math.round(estimate.maxTemp)}°C</span><span><CloudRain size={14} />{estimate.rainChance}% rain chance</span></div>
     <div className="weather-summary-category"><small>PACK FOR</small><strong>{category}</strong></div>
     {estimate.note && <p className="weather-summary-note">{estimate.note}</p>}
